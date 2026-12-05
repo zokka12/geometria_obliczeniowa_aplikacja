@@ -1,0 +1,16 @@
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\bin\Debug\net11.0-windows\projekt_bdot10k.exe
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\bin\Debug\net11.0-windows\projekt_bdot10k.deps.json
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\bin\Debug\net11.0-windows\projekt_bdot10k.runtimeconfig.json
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\bin\Debug\net11.0-windows\projekt_bdot10k.runtimeconfig.dev.json
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\bin\Debug\net11.0-windows\projekt_bdot10k.dll
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\bin\Debug\net11.0-windows\projekt_bdot10k.pdb
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.AssemblyInfoInputs.cache
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.AssemblyInfo.cs
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.csproj.CoreCompileInputs.cache
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.dll
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\refint\projekt_bdot10k.dll
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.pdb
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_bdot10k.genruntimeconfig.cache
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\ref\projekt_bdot10k.dll
+C:\Users\Zosia\OneDrive\Desktop\geometria_obliczeniowa\projekt_bdot10k\obj\Debug\net11.0-windows\projekt_.547B48F1.Up2Date
