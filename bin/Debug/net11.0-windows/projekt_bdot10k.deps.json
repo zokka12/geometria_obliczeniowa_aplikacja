@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v11.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v11.0": {
+      "projekt_bdot10k/1.0.0": {
+        "runtime": {
+          "projekt_bdot10k.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "projekt_bdot10k/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

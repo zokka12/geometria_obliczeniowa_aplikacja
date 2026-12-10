@@ -1,31 +1,51 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace projekt_bdot10k
 {
     public class MapControl : Control
     {
-        public bool UseIndex = true;                      // przełącznik indeksu
-        public event Action<int, long, bool> DrawStats;   // (narysowane obiekty, czas ms, czy indeks)
-        private int drawnCount;                           // licznik narysowanych obiektów
         public List<Layer> Layers = new List<Layer>();
         public ViewTransform View = new ViewTransform();
         public BBox Extent = BBox.Empty;               // zasięg całego powiatu
 
-        // Zdarzenie dla paska stanu: współrzędne kursora
-        public event Action<double, double> CursorMoved;
-        public event Action<Feature> FeatureIdentified;   // trafiony obiekt (lub null)
-        private Point downPoint;                           // gdzie wciśnięto mysz
+        public bool UseIndex = true;                   // przełącznik indeksu
+        public StyleManager Styles;                    // style z styles.json
+        public bool UseStyles = true;                  // rysowanie znakami mapy topograficznej
 
+        // zdarzenia dla okna głównego
+        public event Action<double, double> CursorMoved;
+        public event Action<int, long, bool> DrawStats;   // (narysowane obiekty, czas ms, czy indeks)
+        public event Action<Feature> FeatureIdentified;    // trafiony obiekt (lub null)
+
+        private readonly SymbolRenderer renderer;
         private Point lastMouse;
+        private Point downPoint;
         private bool dragging;
+        private int drawnCount;
+        private int paintStamp;
+
+        // Mianownik skali mapy (1:N) przy założeniu 96 DPI ekranu.
+        // View.Scale = piksele na metr terenu; 1 mm na papierze = DPI/25.4 pikseli.
+        public double ScaleDenominator
+        {
+            get { return View.Scale > 0 ? (StyleManager.ScreenDpi / 25.4 * 1000.0) / View.Scale : 0; }
+        }
 
         public MapControl()
         {
-            DoubleBuffered = true;                     // koniec z migotaniem
+            DoubleBuffered = true;
             BackColor = Color.White;
+            renderer = new SymbolRenderer(View);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Styles?.Dispose();
+            base.Dispose(disposing);
         }
 
         public void SetLayers(List<Layer> layers)
@@ -43,6 +63,24 @@ namespace projekt_bdot10k
             Invalidate();
         }
 
+        private static int EffectivePass(SymLayer s)
+        {
+            return s.Class == "CentroidFill" ? s.Pass + 1000 : s.Pass;
+        }
+
+        // Przybliża widok na obiekt: skala 1:denominator, ale tak, by cały obiekt mieścił się w oknie
+        public void ZoomToFeature(Feature f, double denominator)
+        {
+            View.Width = Width; View.Height = Height;
+            View.CenterX = (f.Box.MinX + f.Box.MaxX) / 2;
+            View.CenterY = (f.Box.MinY + f.Box.MaxY) / 2;
+            double wanted = StyleManager.ScreenDpi / 25.4 * 1000.0 / denominator;   // px na metr
+            double size = Math.Max(Math.Max(f.Box.SpanX, f.Box.SpanY), 1.0);
+            double fit = 0.7 * Math.Min(Width, Height) / size;                      // obiekt zajmuje 70% okna
+            View.Scale = Math.Min(wanted, fit);
+            Invalidate();
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
@@ -50,32 +88,115 @@ namespace projekt_bdot10k
             Invalidate();
         }
 
-    
+        // =====================================================================
+        // RYSOWANIE
+        // =====================================================================
         protected override void OnPaint(PaintEventArgs e)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             drawnCount = 0;
-
             Graphics g = e.Graphics;
             g.Clear(BackColor);
 
-            foreach (var l in Layers)
-                if (l.Visible && l.Type == GeomType.Polygon &&
-                    (l.Category == "PT" || l.Category == "KU" || l.Category == "TC")) DrawLayer(g, l);
-            foreach (var l in Layers)
-                if (l.Visible && l.Type == GeomType.Polygon &&
-                    !(l.Category == "PT" || l.Category == "KU" || l.Category == "TC")) DrawLayer(g, l);
-            foreach (var l in Layers) if (l.Visible && l.Type == GeomType.Line) DrawLayer(g, l);
-            foreach (var l in Layers) if (l.Visible && l.Type == GeomType.Point) DrawLayer(g, l);
+            if (UseStyles && Styles != null)
+            {
+                DrawStyled(g);
+            }
+            else
+            {
+                // stary tryb: jeden kolor na warstwę (z panelu warstw)
+                foreach (var l in Layers)
+                    if (l.Visible && l.Type == GeomType.Polygon &&
+                        (l.Category == "PT" || l.Category == "KU" || l.Category == "TC")) DrawLayer(g, l);
+                foreach (var l in Layers)
+                    if (l.Visible && l.Type == GeomType.Polygon &&
+                        !(l.Category == "PT" || l.Category == "KU" || l.Category == "TC")) DrawLayer(g, l);
+                foreach (var l in Layers) if (l.Visible && l.Type == GeomType.Line) DrawLayer(g, l);
+                foreach (var l in Layers) if (l.Visible && l.Type == GeomType.Point) DrawLayer(g, l);
+            }
 
             sw.Stop();
             DrawStats?.Invoke(drawnCount, sw.ElapsedMilliseconds, UseIndex);
         }
-                private void DrawLayer(Graphics g, Layer layer)
+
+        // ---------- tryb stylowy ----------
+        private void DrawStyled(Graphics g)
+        {
+            paintStamp++;
+            renderer.Svgs = Styles.Svgs;                 // symbole SVG dla znaków punktowych
+            BBox visible = View.VisibleWorld();
+            double denom = ScaleDenominator;
+
+            var byName = new Dictionary<string, Layer>();
+            foreach (var l in Layers) byName[l.Name] = l;
+
+            // warstwy stylu są zapisane od spodu do góry (kolejność z layer_specs.py)
+            foreach (StyleLayer sl in Styles.Layers)
+            {
+                if (!sl.VisibleAt(denom)) continue;                      // zbyt mała skala
+                if (!byName.TryGetValue(sl.Class, out Layer layer)) continue;
+                if (!layer.Visible) continue;                            // wyłączona w panelu
+                DrawStyleLayer(g, sl, layer, visible);
+            }
+        }
+
+        private void DrawStyleLayer(Graphics g, StyleLayer sl, Layer layer, BBox visible)
+        {
+            // 1) kandydaci: z R-drzewa albo cała warstwa
+            IEnumerable<Feature> source;
+            if (UseIndex && layer.Index != null)
+            {
+                var found = new List<Feature>();
+                layer.Index.Query(visible, found);
+                source = found;
+            }
+            else source = layer.Features;
+
+            // 2) wybór obiektów i ich symboli
+            var items = new List<KeyValuePair<Feature, List<SymLayer>>>();
+            foreach (Feature f in source)
+            {
+                if (!f.Box.Intersects(visible)) continue;
+                if (layer.Type != GeomType.Point)
+                {
+                    float w = (float)(f.Box.SpanY * View.Scale);
+                    float h = (float)(f.Box.SpanX * View.Scale);
+                    if (w < 1 && h < 1) continue;                // mniejsze niż 1 piksel
+                }
+                if (!sl.Matches(f)) continue;
+                List<SymLayer> syms = sl.Resolve(f);
+                if (syms == null) continue;
+                items.Add(new KeyValuePair<Feature, List<SymLayer>>(f, syms));
+            }
+            drawnCount += items.Count;
+
+            // 3) rysowanie
+            if (sl.SymbolLevels)
+            {
+                // poziomy symboli: najpierw wszystkie obiekty warstwą 0 symbolu, potem warstwą 1 itd.
+                // (dzięki temu obrysy dróg nie przecinają wypełnień sąsiednich dróg)
+                // Znak środkowy (CentroidFill, np. krzyż na kościele) rysujemy zawsze NA wypełnieniu,
+                // inaczej wypełnienie budynku (wyższy numer poziomu w stylu) zasłaniało krzyż.
+                var passes = new SortedSet<int>();
+                foreach (var it in items) foreach (SymLayer s in it.Value) passes.Add(EffectivePass(s));
+                foreach (int p in passes)
+                    foreach (var it in items)
+                        foreach (SymLayer s in it.Value)
+                            if (EffectivePass(s) == p) renderer.Draw(g, layer, it.Key, s, paintStamp);
+            }
+            else
+            {
+                foreach (var it in items)
+                    foreach (SymLayer s in it.Value)
+                        renderer.Draw(g, layer, it.Key, s, paintStamp);
+            }
+        }
+
+        // ---------- stary tryb (kolor warstwy z panelu) ----------
+        private void DrawLayer(Graphics g, Layer layer)
         {
             BBox visible = View.VisibleWorld();
 
-            // źródło obiektów: z indeksu (tylko widoczne) albo cała warstwa
             IEnumerable<Feature> source;
             if (UseIndex && layer.Index != null)
             {
@@ -90,16 +211,13 @@ namespace projekt_bdot10k
             {
                 foreach (Feature f in source)
                 {
-                    if (!f.Box.Intersects(visible)) continue;   // bez indeksu jest potrzebne
+                    if (!f.Box.Intersects(visible)) continue;
 
-                    // rozmiar obiektu w pikselach
-                    float w = (float)(f.Box.Height * View.Scale);   // zakres Y = poziomo
-                    float h = (float)(f.Box.Width * View.Scale);    // zakres X = pionowo
-
-                    // obiekty mniejsze niż 1 piksel pomijamy (punkty zostają)
+                    float w = (float)(f.Box.SpanY * View.Scale);
+                    float h = (float)(f.Box.SpanX * View.Scale);
                     if (layer.Type != GeomType.Point && w < 1 && h < 1) continue;
 
-                    drawnCount++;   // licznik narysowanych obiektów
+                    drawnCount++;
 
                     foreach (Part part in f.Parts)
                     {
@@ -118,8 +236,7 @@ namespace projekt_bdot10k
                         }
                         else
                         {
-                            using (var path = new System.Drawing.Drawing2D.GraphicsPath(
-                                System.Drawing.Drawing2D.FillMode.Alternate))
+                            using (var path = new GraphicsPath(FillMode.Alternate))
                             {
                                 foreach (double[] ring in part.Rings)
                                 {
@@ -129,7 +246,7 @@ namespace projekt_bdot10k
                                 try
                                 {
                                     g.FillPath(brush, path);
-                                    if (w > 8 || h > 8) g.DrawPath(pen, path);   // małe obiekty: tylko wypełnienie
+                                    if (w > 8 || h > 8) g.DrawPath(pen, path);
                                 }
                                 catch (OverflowException) { }
                             }
@@ -138,6 +255,7 @@ namespace projekt_bdot10k
                 }
             }
         }
+
         private static void SafeDrawLines(Graphics g, Pen pen, PointF[] pts)
         {
             try { g.DrawLines(pen, pts); }
@@ -152,6 +270,10 @@ namespace projekt_bdot10k
                 pts[i] = new PointF(View.ToScreenX(c[2 * i + 1]), View.ToScreenY(c[2 * i]));
             return pts;
         }
+
+        // =====================================================================
+        // IDENTYFIKACJA OBIEKTU
+        // =====================================================================
         private void Identify(int sx, int sy)
         {
             double x = View.ToWorldX(sy), y = View.ToWorldY(sx);
@@ -162,14 +284,13 @@ namespace projekt_bdot10k
             double bestDist = double.MaxValue;
             int bestRank = -1;
 
-            // punkty i linie mają pierwszeństwo przed poligonami (są "na wierzchu")
             foreach (Layer l in Layers)
             {
                 if (!l.Visible) continue;
                 int rank = l.Type == GeomType.Point ? 2 : l.Type == GeomType.Line ? 1 : 0;
 
                 var candidates = new List<Feature>();
-                if (l.Index != null) l.Index.Query(area, candidates);   // kandydaci z R-drzewa
+                if (l.Index != null) l.Index.Query(area, candidates);
                 else candidates = l.Features;
 
                 foreach (Feature f in candidates)
@@ -185,7 +306,9 @@ namespace projekt_bdot10k
             FeatureIdentified?.Invoke(best);
         }
 
-        // --- nawigacja ---
+        // =====================================================================
+        // NAWIGACJA
+        // =====================================================================
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
@@ -218,6 +341,6 @@ namespace projekt_bdot10k
             if (e.Button == MouseButtons.Left &&
                 Math.Abs(e.X - downPoint.X) <= 3 && Math.Abs(e.Y - downPoint.Y) <= 3)
                 Identify(e.X, e.Y);
-        }       
+        }
     }
 }

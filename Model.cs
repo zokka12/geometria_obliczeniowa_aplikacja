@@ -37,8 +37,8 @@ namespace projekt_bdot10k
         public bool Intersects(BBox o) =>
             !(o.MinX > MaxX || o.MaxX < MinX || o.MinY > MaxY || o.MaxY < MinY);
 
-        public double Width => MaxX - MinX;
-        public double Height => MaxY - MinY;
+        public double SpanX => MaxX - MinX;   // zasięg północ-południe (pionowo na ekranie)
+        public double SpanY => MaxY - MinY;   // zasięg wschód-zachód (poziomo na ekranie)
     }
 
     // Jeden "kawałek" geometrii. Poligon może mieć otwory, więc ma kilka pierścieni:

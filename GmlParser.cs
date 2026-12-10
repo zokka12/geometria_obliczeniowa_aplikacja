@@ -12,8 +12,15 @@ namespace projekt_bdot10k
         // Wczytuje jeden plik GML do warstwy, strumieniowo.
         public static Layer LoadLayer(string path)
         {
-            string fileName = Path.GetFileNameWithoutExtension(path);
-            string layerName = fileName.Substring(fileName.IndexOf("OT_"));
+            using (var fs = File.OpenRead(path))
+                return LoadLayer(fs, Path.GetFileNameWithoutExtension(path));
+        }
+
+        // wersja strumieniowa: działa dla pliku z dysku i dla wpisu w archiwum ZIP
+        public static Layer LoadLayer(Stream stream, string fileName)
+        {
+            int pos = fileName.IndexOf("OT_");
+            string layerName = pos >= 0 ? fileName.Substring(pos) : fileName;
             Layer layer = Layer.FromName(layerName);
 
             var settings = new XmlReaderSettings
@@ -23,11 +30,11 @@ namespace projekt_bdot10k
                 DtdProcessing = DtdProcessing.Ignore
             };
 
-            using (XmlReader r = XmlReader.Create(path, settings))
+            using (XmlReader r = XmlReader.Create(stream, settings))
             {
                 while (r.ReadToFollowing("featureMember", GmlNs))
                 {
-                    r.Read();                                  // wejście do <ot:OT_...>
+                    r.Read();
                     if (r.NodeType != XmlNodeType.Element) continue;
 
                     Feature f = ReadFeature(r, layer);
@@ -36,8 +43,8 @@ namespace projekt_bdot10k
                 }
             }
             return layer;
-        }
-
+        }                              // wejście do <ot:OT_...>
+                
         private static Feature ReadFeature(XmlReader r, Layer layer)
         {
             var f = new Feature { Layer = layer, Id = r.GetAttribute("id", GmlNs) };
